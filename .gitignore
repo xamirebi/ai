@@ -1,0 +1,10 @@
+.env
+.vscode/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+tempCodeRunnerFile.py
+.DS_Store
+Thumbs.db
