@@ -22,16 +22,18 @@ class ChatBot:
         self.total_tokens = 0
         self.input_tokens = 0
         self.output_tokens = 0
+        self.iterations = 0
+        self.encoding = AutoTokenizer.from_pretrained(
+            'Qwen/Qwen2.5-7B-Instruct')
 
     def bot(self, user_input):
         self.messages.append({"role": "user", "content": user_input})
-        self.response = self.client.chat.completions.create(
+        response = self.client.chat.completions.create(
             model='openai/gpt-oss-20b',
             messages=self.messages,
             temperature=1,
-            max_completion_tokens=100,
             stream=True,
-            stop=None
+            stop=None,
         )
         # reply_txt = self.response.choices[0].message.content.strip()
         # self.messages.append({"role": "assistant", "content": reply_txt})
@@ -41,26 +43,46 @@ class ChatBot:
         # self.output_tokens += self.response.usage.completion_tokens
         # return reply_txt
         response_text = ""
-        for chunk in self.response:
-            if chunk.choices[0].delta.content:
-                # Optional: Add a small delay for better streaming effect
-                time.sleep(0.05)
-                print(chunk.choices[0].delta.content, end="", flush=True)
-                response_text += chunk.choices[0].delta.content
-
-            if chunk.usage:
-                self.total_tokens += chunk.usage.total_tokens
-                self.input_tokens += chunk.usage.prompt_tokens
-                self.output_tokens += chunk.usage.completion_tokens
+        for chunk in response:
+            if chunk.choices:
+                delta = chunk.choices[0].delta
+                if delta and delta.content:
+                    time.sleep(0.07)
+                    print(delta.content, end="", flush=True)
+                    response_text += delta.content
         print()  # Print a newline after the response is complete
         self.messages.append({"role": "assistant", "content": response_text})
+        self.summarize()  # Call summarize after each response
         return response_text
 
+    def summarize(self):
+        if self.iterations % 6 != 0:
+            return
+
+        system_messages = [m for m in self.messages if m['role'] == 'system']
+        other_messages = [m for m in self.messages if m['role'] != 'system']
+
+        first_six_messages, last_six_messages = (
+            other_messages[0:6], other_messages[-6:])
+        response = self.client.chat.completions.create(
+            model='openai/gpt-oss-20b',
+            messages=[
+                {'role': 'system', 'content': 'You are a helpful assistant. Summarize the conversation so far in a concise manner.'},
+                *first_six_messages,
+            ],
+            temperature=0.5,
+        )
+        summarized = {
+            'role': 'system',
+            'content': f"Summary of the conversation so far: {response.choices[0].message.content.strip()}"
+        }
+        self.messages = [*system_messages, summarized, *last_six_messages]
+        print("Conversation summarized to reduce token usage.")
+
     def chat(self):
-        encoding = AutoTokenizer.from_pretrained(
-            'Qwen/Qwen2.5-7B-Instruct')
         print("Welcome to the chat bot! Type 'exit' or 'quit' to end the conversation.")
         while True:
+            self.iterations += 1
             user_input = input("You: ")
             if not user_input:
                 continue
@@ -71,8 +93,8 @@ class ChatBot:
                     'activate' in user_input.lower() and '\\' in user_input:
                 print("Ignored (looks like a pasted command).")
                 continue
-            token_count = len(encoding.encode(user_input))
-            print(token_count)
+            token_count = len(self.encoding.encode(user_input))
+            # print(token_count)
             if self.total_tokens > 300:
                 print(
                     f"Total tokens used ({self.total_tokens} tokens) exceeded the limit of 300 tokens. Come back later.")
@@ -81,7 +103,7 @@ class ChatBot:
                 print(
                     f"Input too long ({token_count} tokens). Please limit your input to 1000 tokens.")
                 continue
-            response = self.bot(user_input)
+            self.bot(user_input)
 
     def report(self):
         for message in self.messages:
@@ -97,7 +119,7 @@ class ChatBot:
 def main():
     bot = ChatBot()
     bot.chat()
-    bot.report()
+    # bot.report()
 
 
 if __name__ == "__main__":
